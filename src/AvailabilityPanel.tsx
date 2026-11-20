@@ -1,26 +1,43 @@
 import {
   Button,
+  CheckIcon,
+  CloseIcon,
   cn,
+  DatePicker,
+  displaySettings,
   formatShortDate,
-  useDisplaySettings,
-  useToday,
-  useViewerTzid,
+  Menu,
+  MenuItem,
+  MoreHorizIcon,
+  PlusIcon,
+  Select,
+  Temporal,
+  TimeZoneLabel,
+  timeZoneCity,
+  timeZoneOffsetLabel,
+  TimeZonePicker,
+  today,
+  typography,
+  viewerTzid,
 } from "@rencomputer/rencal-sdk"
-import { memo, useEffect, useState } from "react"
+import { Clipboard, Image, Scroll, signal, Text, token, View } from "nsh"
 
 import { TimeSelect } from "./TimeSelect"
 import {
   clearDays,
   dropDay,
   dropRange,
+  durationMinutes,
   editRange,
+  pickedDays,
   pickRange,
   setDuration,
   setTheirTzid,
-  useAvailability,
+  theirTzid,
 } from "./availability-store"
 import { freeTimesMessage } from "./free-times-message"
 import { DAY_MINUTES } from "./grid"
+import copyIconSvg from "./icons/copy.svg"
 import {
   DEFAULT_RANGE,
   LAST_START_MINUTES,
@@ -31,287 +48,281 @@ import {
   rangeFrom,
   TIME_STEP_MINUTES,
 } from "./picked-days"
-import { DatePicker } from "./ui/date-picker"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "./ui/dropdown-menu"
-import { CheckIcon, CloseIcon, CopyIcon, MoreHorizIcon, PlusIcon } from "./ui/icons"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select"
-import { TimeZoneSelect } from "./ui/time-zone-select"
 
 const PANEL_WIDTH = 392
 const DURATIONS = [15, 30, 45, 60, 90]
 const COPIED_MS = 1500
-const LABEL = "flex items-center gap-2 text-sm leading-none font-medium select-none"
-const SMALL_LABEL = "text-xs font-normal text-muted-foreground"
+const DAY_LABEL_WIDTH = 88
 
-/**
- * The inspector on the right: your times, then the message they turn into.
- * Memoized so drag steps in the grid don't re-render every closed TimeSelect.
- */
-export const AvailabilityPanel = memo(function AvailabilityPanel() {
-  const { days } = useAvailability()
+const CopyIcon = () => (
+  <Image
+    src={copyIconSvg}
+    class="size-4"
+    style={{ objectFit: "contain", tintColor: token("secondary-foreground") }}
+  />
+)
 
+const label = () => cn(typography.body(), "font-medium")
+const smallLabel = () => cn(typography.caption(), "text-muted-foreground")
+
+/** The inspector on the right: your times, then the message they turn into. */
+export function AvailabilityPanel() {
   return (
-    <aside
-      data-slot="availability-panel"
-      className="flex flex-col shrink-0 min-h-0 border-l border-border bg-background"
+    <View
+      class="shrink-0 min-h-0 border-l border-border bg-background"
       style={{ width: PANEL_WIDTH }}
     >
-      <div className="flex flex-col gap-4 overflow-y-auto p-4 grow min-h-0">
-        <div className="flex items-center justify-between h-control-xs">
-          <h3 data-typography="heading" className="text-sm">
-            Availability schedule
-          </h3>
-          {days.length > 0 && (
-            <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={clearDays}>
-              Clear
-            </Button>
-          )}
-        </div>
-        {days.map((day) => (
-          <DayRow key={day.date.toString()} day={day} />
-        ))}
-        <NewDayRow />
-      </div>
+      <Scroll class="flex-1 min-h-0">
+        <View class="gap-4 p-4">
+          <View class="flex-row items-center justify-between h-(--control-height-xs)">
+            <Text class={cn(typography.section(), "text-foreground")}>Availability schedule</Text>
+            <If when={pickedDays().length > 0}>
+              <Button variant="ghost" size="xs" label="Clear" onPress={clearDays} />
+            </If>
+          </View>
+          <Each of={pickedDays()} key={(day) => day.date.toString()}>
+            {(day) => <DayRow day={day} />}
+          </Each>
+          <NewDayRow />
+        </View>
+      </Scroll>
       <MessageSection />
-    </aside>
-  )
-})
-
-function DurationSelect() {
-  const { durationMinutes } = useAvailability()
-
-  return (
-    <Select value={String(durationMinutes)} onValueChange={(next) => setDuration(Number(next))}>
-      <SelectTrigger aria-label="Duration" className="w-full">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {DURATIONS.map((minutes) => (
-          <SelectItem key={minutes} value={String(minutes)}>
-            {minutes} min
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    </View>
   )
 }
 
-function DayRow({ day }: { day: PickedDay }) {
-  const { durationMinutes } = useAvailability()
-  const { date, ranges } = day
-  const spare = nextRange(ranges, durationMinutes)
+function DayRow(props: { day: () => PickedDay }) {
+  const date = () => props.day().date
+  const spare = () => nextRange(props.day().ranges, durationMinutes())
 
   return (
-    <div data-slot="availability-day" className="flex gap-1">
-      <span data-slot="label" className={cn(LABEL, "w-22 shrink-0 h-control")}>
-        {formatShortDate(date)}
-      </span>
-      <div className="flex flex-col gap-1">
-        {ranges.map((range, index) => (
-          <div key={index} className="flex items-center gap-1">
-            <TimeSelect
-              value={range.startMinutes}
-              min={0}
-              max={LAST_START_MINUTES}
-              onChange={(startMinutes) =>
-                editRange(
-                  date,
-                  index,
-                  startMinutes < range.endMinutes
-                    ? { ...range, startMinutes }
-                    : rangeFrom(startMinutes, durationMinutes),
-                )
-              }
-            />
-            <span className="text-muted-foreground">–</span>
-            <TimeSelect
-              value={range.endMinutes}
-              min={range.startMinutes + TIME_STEP_MINUTES}
-              max={DAY_MINUTES}
-              onChange={(endMinutes) => editRange(date, index, { ...range, endMinutes })}
-            />
-            {index === 0 ? (
-              <>
+    <View class="flex-row gap-1">
+      <View class="shrink-0 h-(--control-height) justify-center" style={{ width: DAY_LABEL_WIDTH }}>
+        <Text class={cn(label(), "text-foreground")}>{formatShortDate(date())}</Text>
+      </View>
+      <View class="gap-1">
+        <Each of={props.day().ranges}>
+          {(range, index) => (
+            <View class="flex-row items-center gap-1">
+              <TimeSelect
+                value={() => range().startMinutes}
+                min={() => 0}
+                max={() => LAST_START_MINUTES}
+                onChange={(startMinutes) =>
+                  editRange(
+                    date(),
+                    index(),
+                    startMinutes < range().endMinutes
+                      ? { ...range(), startMinutes }
+                      : rangeFrom(startMinutes, durationMinutes()),
+                  )
+                }
+              />
+              <Text class={cn(typography.body(), "text-muted-foreground")}>–</Text>
+              <TimeSelect
+                value={() => range().endMinutes}
+                min={() => range().startMinutes + TIME_STEP_MINUTES}
+                max={() => DAY_MINUTES}
+                onChange={(endMinutes) => editRange(date(), index(), { ...range(), endMinutes })}
+              />
+              <If
+                when={index() === 0}
+                else={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    accessibilityLabel="Remove times"
+                    onPress={() => dropRange(date(), index())}
+                  >
+                    <CloseIcon />
+                  </Button>
+                }
+              >
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  title="Add times"
-                  disabled={!spare}
-                  onClick={() => spare && pickRange(date, spare)}
+                  accessibilityLabel="Add times"
+                  disabled={!spare()}
+                  onPress={() => {
+                    const next = spare()
+                    if (next) pickRange(date(), next)
+                  }}
                 >
-                  <PlusIcon className="size-4" />
+                  <PlusIcon />
                 </Button>
-                <DayMenu day={day} />
-              </>
-            ) : (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title="Remove times"
-                onClick={() => dropRange(date, index)}
-              >
-                <CloseIcon className="size-4" />
-              </Button>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
+                <DayMenu day={props.day} />
+              </If>
+            </View>
+          )}
+        </Each>
+      </View>
+    </View>
   )
 }
 
 /** The first range has no remove button of its own, so clearing it lives here. */
-function DayMenu({ day: { date, ranges } }: { day: PickedDay }) {
+function DayMenu(props: { day: () => PickedDay }) {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button aria-label="More options" size="icon-sm" variant="ghost">
-          <MoreHorizIcon className="size-4" />
+    <Menu
+      placement="bottom"
+      align="end"
+      trigger={
+        <Button variant="ghost" size="icon-sm" accessibilityLabel="More options">
+          <MoreHorizIcon />
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => dropDay(date)}>Clear day</DropdownMenuItem>
-        {ranges.length > 1 && (
-          <DropdownMenuItem onClick={() => dropRange(date, 0)}>
-            Clear first time range
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      }
+    >
+      <MenuItem label="Clear day" onSelect={() => dropDay(props.day().date)} />
+      <If when={props.day().ranges.length > 1}>
+        <MenuItem label="Clear first time range" onSelect={() => dropRange(props.day().date, 0)} />
+      </If>
+    </Menu>
   )
 }
 
 /** Always last: adding it, or changing its date or times, makes it a real row. */
 function NewDayRow() {
-  const { days, durationMinutes } = useAvailability()
-  const date = nextDate(days, useToday())
+  const date = () => nextDate(pickedDays(), today())
   const { startMinutes, endMinutes } = DEFAULT_RANGE
 
   return (
-    <div data-slot="availability-new-day" className="flex items-center gap-1">
-      <div className="w-22 shrink-0">
+    <View class="flex-row items-center gap-1">
+      <View class="shrink-0" style={{ width: DAY_LABEL_WIDTH }}>
         <DatePicker
-          defaultDate={date}
-          onPick={(picked) => pickRange(picked, DEFAULT_RANGE)}
-          placeholder="Add day"
-          className="border-0 px-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-transparent data-[state=open]:text-foreground"
+          date={date()}
+          setDate={(picked: Temporal.PlainDate) => pickRange(picked, DEFAULT_RANGE)}
+          class="px-0"
         />
-      </div>
+      </View>
       <TimeSelect
-        value={startMinutes}
-        min={0}
-        max={LAST_START_MINUTES}
+        value={() => startMinutes}
+        min={() => 0}
+        max={() => LAST_START_MINUTES}
         onChange={(start) =>
           pickRange(
-            date,
+            date(),
             start < endMinutes
               ? { ...DEFAULT_RANGE, startMinutes: start }
-              : rangeFrom(start, durationMinutes),
+              : rangeFrom(start, durationMinutes()),
           )
         }
       />
-      <span className="text-muted-foreground">–</span>
+      <Text class={cn(typography.body(), "text-muted-foreground")}>–</Text>
       <TimeSelect
-        value={endMinutes}
-        min={startMinutes + TIME_STEP_MINUTES}
-        max={DAY_MINUTES}
-        onChange={(end) => pickRange(date, { ...DEFAULT_RANGE, endMinutes: end })}
+        value={() => endMinutes}
+        min={() => startMinutes + TIME_STEP_MINUTES}
+        max={() => DAY_MINUTES}
+        onChange={(end) => pickRange(date(), { ...DEFAULT_RANGE, endMinutes: end })}
       />
       <Button
         variant="ghost"
         size="icon-sm"
-        title="Add day"
-        onClick={() => pickRange(date, DEFAULT_RANGE)}
+        accessibilityLabel="Add day"
+        onPress={() => pickRange(date(), DEFAULT_RANGE)}
       >
-        <PlusIcon className="size-4" />
+        <PlusIcon />
       </Button>
-    </div>
+    </View>
   )
 }
 
 function MessageSection() {
-  const { days, durationMinutes, theirTzid } = useAvailability()
-  const { timeFormat } = useDisplaySettings()
-  const viewerTzid = useViewerTzid()
-  const tzid = theirTzid ?? viewerTzid
-  const windows = offeredSpans(days, viewerTzid)
-  const message =
-    windows.length > 0 ? freeTimesMessage({ windows, durationMinutes }, tzid, timeFormat) : null
+  const tzid = () => theirTzid() ?? viewerTzid()
+  const message = () => {
+    const windows = offeredSpans(pickedDays(), viewerTzid())
+    if (windows.length === 0) return null
+    return freeTimesMessage(
+      { windows, durationMinutes: durationMinutes() },
+      tzid(),
+      displaySettings().timeFormat,
+    )
+  }
+  const copyResult = signal<"Copied!" | "Couldn't copy" | null>(null)
+  const zonesOpen = signal(false)
+  const now = () => ({
+    kind: "datetime_zoned" as const,
+    value: Temporal.Now.zonedDateTimeISO(viewerTzid()),
+  })
 
-  const [copyResult, setCopyResult] = useState<"Copied!" | "Couldn't copy" | null>(null)
-
-  useEffect(() => {
-    if (!copyResult) return
-    const timer = setTimeout(() => setCopyResult(null), COPIED_MS)
-    return () => clearTimeout(timer)
-  }, [copyResult])
-
+  let resetTimer: ReturnType<typeof setTimeout> | undefined
   const copy = async () => {
-    // Dragging to select part of the message shouldn't copy all of it.
-    if (!message || window.getSelection()?.toString()) return
+    const text = message()
+    if (!text) return
     try {
-      await navigator.clipboard.writeText(message)
-      setCopyResult("Copied!")
+      await Clipboard.writeText(text)
+      copyResult.set("Copied!")
     } catch {
-      setCopyResult("Couldn't copy")
+      copyResult.set("Couldn't copy")
     }
+    clearTimeout(resetTimer)
+    resetTimer = setTimeout(() => copyResult.set(null), COPIED_MS)
   }
 
   return (
-    <section className="flex flex-col gap-3 p-4 border-t border-border shrink-0">
-      <h3 data-typography="heading" className="text-sm">
-        Message
-      </h3>
-      <div className="flex gap-1">
-        <div className="flex flex-col gap-1 w-28 shrink-0">
-          <span className={cn(LABEL, SMALL_LABEL)}>Duration</span>
-          <DurationSelect />
-        </div>
-        <div className="flex flex-col gap-1 min-w-0 grow">
-          <span className={cn(LABEL, SMALL_LABEL)}>Their timezone</span>
-          <TimeZoneSelect tzid={tzid} onChange={setTheirTzid} />
-        </div>
-      </div>
-      <div
-        className={cn(
-          "group relative overflow-hidden rounded-md border border-border bg-muted/30",
-          message && "cursor-pointer",
-        )}
-        onClick={() => void copy()}
+    <View class="gap-3 p-4 border-t border-border shrink-0">
+      <Text class={cn(typography.section(), "text-foreground")}>Message</Text>
+      <View class="flex-row gap-1">
+        <View class="gap-1 w-28 shrink-0">
+          <Text class={smallLabel()}>Duration</Text>
+          <Select
+            accessibilityLabel="Duration"
+            items={DURATIONS.map((minutes) => ({ value: String(minutes), title: `${minutes} min` }))}
+            value={String(durationMinutes())}
+            onChange={(next) => next !== null && setDuration(Number(next))}
+          />
+        </View>
+        <View class="gap-1 min-w-0 flex-1">
+          <Text class={smallLabel()}>Their timezone</Text>
+          <TimeZonePicker
+            value={tzid()}
+            at={now()}
+            open={zonesOpen()}
+            onOpenChange={(open) => zonesOpen.set(open)}
+            onSelect={setTheirTzid}
+            accessibilityLabel="Their timezone"
+            label={<TimeZoneLabel offset={timeZoneOffsetLabel(tzid(), now())} city={timeZoneCity(tzid())} />}
+          />
+        </View>
+      </View>
+      <View
+        role="button"
+        accessibilityLabel="Copy message"
+        onPress={() => void copy()}
+        class="h-32 overflow-hidden rounded-(--radius-md) border border-border bg-muted/30"
       >
-        <div
-          data-slot="availability-message"
-          className={cn(
-            "h-32 overflow-y-auto whitespace-pre-wrap p-3 pb-10 text-sm select-text",
-            !message && "text-muted-foreground",
-          )}
-        >
-          {message ?? "Pick some times and your message appears here."}
-        </div>
-        {message && (
-          <Button
-            variant="secondary"
-            size={copyResult ? "sm" : "icon-sm"}
-            aria-label={copyResult ? undefined : "Copy message"}
-            title={copyResult ? undefined : "Copy message"}
-            className="absolute right-2 bottom-2 transition-colors group-hover:bg-secondary-hover"
-          >
-            {copyResult ? (
-              <>
-                {copyResult === "Copied!" && <CheckIcon className="size-4" />}
-                {copyResult}
-              </>
-            ) : (
-              <CopyIcon className="size-4" />
+        <Scroll class="flex-1">
+          <View selectable>
+          <Text
+            class={cn(
+              typography.body(),
+              "p-3 pb-10",
+              message() ? "text-foreground" : "text-muted-foreground",
             )}
-          </Button>
-        )}
-      </div>
-    </section>
+          >
+            {message() ?? "Pick some times and your message appears here."}
+          </Text>
+          </View>
+        </Scroll>
+        <If when={message()}>
+          <View class="absolute right-2 bottom-2">
+            <Button
+              variant="secondary"
+              size={copyResult() ? "sm" : "icon-sm"}
+              accessibilityLabel="Copy message"
+              onPress={() => void copy()}
+            >
+              <If when={copyResult()} else={<CopyIcon />}>
+                <If when={copyResult() === "Copied!"}>
+                  <CheckIcon />
+                </If>
+                <Text class={cn(typography.buttonSm(), "text-secondary-foreground")}>
+                  {copyResult()}
+                </Text>
+              </If>
+            </Button>
+          </View>
+        </If>
+      </View>
+    </View>
   )
 }

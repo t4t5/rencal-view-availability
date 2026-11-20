@@ -2,120 +2,140 @@ import {
   type AllDayBar,
   type CalendarEvent,
   cn,
+  displaySettings,
   formatTime,
   type TimedBlock,
-  UntitledEventText,
-  useDisplaySettings,
-  useEventProps,
+  typography,
 } from "@rencomputer/rencal-sdk"
-import { memo } from "react"
+import { Text, View } from "nsh"
 
-import { DAY_MINUTES, GUTTER_WIDTH, overlapBox, weekEventBox } from "./grid"
+import { DAY_MINUTES, eventBox } from "./grid"
+
+const PADDING = 6
+const STRIPE = 4
+const UNTITLED = "Untitled event"
+export const LANE_HEIGHT = 20
 
 type DisplayMode = "xs" | "sm" | "md" | "lg"
 
 // Thresholds are the shortest durations whose block fits each mode's lines at 48px per hour.
-function displayModeFor(event: CalendarEvent): DisplayMode {
-  // An event ending at midnight ends at the bottom of its day.
-  const minutes = Math.min(event.endMinutes, DAY_MINUTES) - event.startMinutes
+function displayModeFor(block: TimedBlock<CalendarEvent>): DisplayMode {
+  const minutes = Math.round((block.height / 100) * DAY_MINUTES)
   if (minutes < 45) return "xs"
   if (minutes < 60) return "sm"
   if (minutes < 75) return "md"
   return "lg"
 }
 
-function TimedEvent({ block }: { block: TimedBlock<CalendarEvent> }) {
-  const event = block.item
-  const { timeFormat } = useDisplaySettings()
-  const eventProps = useEventProps(event)
+const tentative = (event: CalendarEvent) => event.rsvp === "declined" || event.rsvp === "needs-action"
 
-  const mode = displayModeFor(event)
-  const hasStripe = event.rsvp !== "needs-action" && event.rsvp !== "declined"
-  const summary = event.summary || <UntitledEventText />
-  const startTime = formatTime(event.start, timeFormat)
-  const endTime = formatTime(event.end, timeFormat)
+/** renCal's look for an event: filled, or dashed and hollow for drafts and unanswered invitations. */
+function blockStyle(event: CalendarEvent) {
+  const draft = event.transient === "draft"
+  const hollow = event.transient !== "drag-preview" && (draft || tentative(event))
+  return {
+    backgroundColor: draft ? `${event.paint.color}26` : hollow ? "transparent" : event.paint.fill,
+    borderWidth: hollow ? 1 : 0,
+    borderStyle: "dashed" as const,
+    borderColor: event.paint.color,
+  }
+}
+
+/**
+ * An event behind the picks: faded, and letting presses through, so a drag to
+ * pick a time crosses it.
+ */
+export function TimedEvent(props: { block: () => TimedBlock<CalendarEvent>; dayWidth: () => number }) {
+  const event = () => props.block().item
+  const mode = () => displayModeFor(props.block())
+  const box = () => eventBox(props.block(), props.dayWidth())
+  const stripe = () => !tentative(event()) && event().transient !== "draft"
+  const start = () => formatTime(event().start, displaySettings().timeFormat)
+  const end = () => formatTime(event().end, displaySettings().timeFormat)
+  const timeRange = () =>
+    event().endMinutes > DAY_MINUTES ? start() : `${start()} ${mode() === "sm" ? "-" : "–"} ${end()}`
 
   return (
-    <div
-      {...eventProps}
-      data-view="week"
-      className={cn(
-        "absolute overflow-hidden rounded-sm px-(--event-padding-inline) text-xs cursor-default",
-        hasStripe && "pl-[calc(var(--event-padding-inline)+4px)]",
+    <View
+      class={cn(
+        "absolute overflow-hidden rounded-(--radius-sm) ring-1 ring-background opacity-50",
+        mode() === "xs" && "flex-row items-baseline gap-1 pt-px",
+        mode() === "sm" && "pt-0.5",
+        (mode() === "md" || mode() === "lg") && "py-1",
       )}
       style={{
-        ...weekEventBox(block.top, block.height),
-        ...overlapBox(block),
-        ...eventProps.style,
+        top: box().top,
+        height: box().height,
+        left: box().left,
+        width: box().width,
+        paddingLeft: PADDING + (stripe() ? STRIPE : 0),
+        paddingRight: PADDING,
+        pointerEvents: "none",
+        ...blockStyle(event()),
       }}
     >
-      {hasStripe && (
-        <div
-          data-slot="calendar-event-color-marker"
-          className="absolute left-0 top-0 bottom-0 w-1"
+      <If when={stripe()}>
+        <View
+          class="absolute left-0 top-0 bottom-0 w-1"
+          style={{ backgroundColor: event().paint.color }}
         />
-      )}
-
-      {mode === "xs" ? (
-        <div className="flex items-baseline gap-1 pt-px">
-          <span
-            data-slot="calendar-event-title"
-            className="truncate font-medium leading-tight min-w-0 flex-1"
-          >
-            {summary}
-          </span>
-          <span data-slot="calendar-event-time" className="text-2xs shrink-0 leading-tight">
-            {startTime}
-          </span>
-        </div>
-      ) : (
-        <div className={mode === "sm" ? "pt-0.5" : "py-1"}>
-          <div
-            data-slot="calendar-event-title"
-            className={cn(
-              "font-medium leading-tight",
-              mode === "sm" && "truncate",
-              mode === "lg" && "line-clamp-2",
-            )}
-          >
-            {summary}
-          </div>
-          <div data-slot="calendar-event-time" className="truncate leading-tight">
-            {startTime} – {endTime}
-          </div>
-        </div>
-      )}
-    </div>
+      </If>
+      <Text
+        class={cn(
+          typography.caption(),
+          "font-medium leading-tight",
+          (mode() === "xs" || mode() === "sm") && "truncate",
+          mode() === "xs" && "min-w-0 flex-1",
+          mode() === "lg" && "line-clamp-2",
+          event().rsvp === "declined" && "line-through",
+        )}
+        style={{ color: event().paint.foreground }}
+      >
+        {event().summary || UNTITLED}
+      </Text>
+      <Text
+        class={cn(
+          "leading-tight opacity-70",
+          mode() === "xs" ? cn(typography.micro(), "shrink-0") : cn(typography.caption(), "truncate"),
+        )}
+        style={{ color: event().paint.foreground }}
+      >
+        {mode() === "xs" ? start() : timeRange()}
+      </Text>
+    </View>
   )
 }
 
-export const WeekTimedEvent = memo(TimedEvent)
-
-export function WeekAllDayBar({ bar }: { bar: AllDayBar<CalendarEvent> }) {
-  const event = bar.item
-  const eventProps = useEventProps(event)
-
+export function AllDayBarBlock(props: {
+  bar: () => AllDayBar<CalendarEvent>
+  left: () => number
+  width: () => number
+}) {
+  const event = () => props.bar().item
   return (
-    <div
-      data-slot="week-all-day-lane"
-      className="p-0.5 py-px pr-[3px]"
-      // Past the gutter column and the header and padding rows.
-      style={{ gridColumn: `${bar.column + 2} / span ${bar.span}`, gridRow: bar.lane + 3 }}
+    <View
+      class="absolute justify-center opacity-50"
+      style={{
+        left: props.left(),
+        width: props.width(),
+        top: props.bar().lane * LANE_HEIGHT,
+        height: LANE_HEIGHT,
+        paddingLeft: 2,
+        paddingRight: 3,
+        pointerEvents: "none",
+      }}
     >
-      <div
-        {...eventProps}
-        data-view="week"
-        className="flex items-center px-(--event-padding-inline) py-px leading-4 rounded-xs text-xs cursor-default"
+      <View
+        class="justify-center px-(--event-padding-inline) py-px rounded-(--radius-xs) overflow-hidden"
+        style={blockStyle(event())}
       >
-        {/* Sticky so the title stays visible when the user scrolls. */}
-        <span
-          data-slot="calendar-event-title"
-          className="sticky truncate min-w-0"
-          style={{ left: GUTTER_WIDTH + 4 }}
+        <Text
+          class={cn(typography.caption(), "leading-4 truncate")}
+          style={{ color: event().paint.foreground }}
         >
-          {event.summary || <UntitledEventText />}
-        </span>
-      </div>
-    </div>
+          {event().summary || UNTITLED}
+        </Text>
+      </View>
+    </View>
   )
 }

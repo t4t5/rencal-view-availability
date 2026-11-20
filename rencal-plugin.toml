@@ -1,10 +1,9 @@
 id = "t4t5.availability"
 name = "Availability"
 description = "Pick available times and copy a ready-to-send message."
-min_rencal_version = "0.9.1"
+min_rencal_version = "0.9.2"
 
 [[contributes.views]]
 id = "availability"
 name = "Availability"
-script = "dist/availability.js"
-css = "dist/availability.css"
+bundle = "dist/availability.js"

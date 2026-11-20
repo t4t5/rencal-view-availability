@@ -1,1 +1,15 @@
-{ "extends": "@rencomputer/rencal-sdk/tsconfig.json" }
+{
+  "extends": "./.nsh/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "nsh": ["./.nsh/types/nsh/index.d.ts"],
+      "nsh/*": ["./.nsh/types/nsh/*.d.ts"],
+      "@rencomputer/rencal-sdk": ["./node_modules/@rencomputer/rencal-sdk/sdk/index.tsx"],
+      "@js-temporal/polyfill": ["./node_modules/@rencomputer/rencal-sdk/lib/temporal.ts"],
+      "@/*": ["./node_modules/@rencomputer/rencal-sdk/*"],
+      "*": ["./.nsh/types/*.d.ts"]
+    }
+  },
+  "include": ["App.tsx", "src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["src/**/*.test.ts"]
+}

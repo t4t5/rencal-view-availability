@@ -29,7 +29,7 @@ describe("freeTimesMessage", () => {
 
     expect(freeTimesMessage(times, NEW_YORK, "12h")).toBe(
       [
-        "Would 30 minutes during any of these times work for you? (all Eastern Time)",
+        "Would 30 minutes during any of these times work for you? (all New York time)",
         "Tue, 3 Nov: 4–5 AM",
         "Thu, 5 Nov: 8–9 AM, or 1:30–3 PM",
       ].join("\n"),
@@ -44,7 +44,7 @@ describe("freeTimesMessage", () => {
 
     expect(freeTimesMessage(times, "Europe/Stockholm", "24h")).toBe(
       [
-        "Would 1 hour during any of these times work for you? (all Central European Time)",
+        "Would 1 hour during any of these times work for you? (all Stockholm time)",
         "Tue, 3 Nov: 10:00–11:30",
       ].join("\n"),
     )

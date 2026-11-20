@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config"
 export default defineConfig({
   resolve: {
     alias: {
-      "@rencomputer/rencal-sdk": fileURLToPath(new URL("./test/sdk.tsx", import.meta.url)),
+      "@rencomputer/rencal-sdk": fileURLToPath(new URL("./test/sdk.ts", import.meta.url)),
     },
   },
 })

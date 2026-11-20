@@ -1,268 +1,339 @@
 import {
+  activeDate,
+  type CalendarEvent,
   cn,
+  displaySettings,
   epochDay,
+  eventsInRange,
   formatWallclockTime,
   formatWeekday,
-  startOfWeek,
+  onNavigate,
   Temporal,
-  useDisplaySettings,
-  useNavigation,
-  useOnNavigate,
-  useViewerTzid,
+  type TimedBlock,
+  today,
+  typography,
+  viewerTzid,
 } from "@rencomputer/rencal-sdk"
 import {
-  type CSSProperties,
-  type PointerEvent,
-  type ReactNode,
-  type RefObject,
-  useLayoutEffect,
-  useRef,
-} from "react"
+  cleanup,
+  computed,
+  createAnimatedValue,
+  effect,
+  Scroll,
+  type ScrollRef,
+  signal,
+  Text,
+  untracked,
+  View,
+} from "nsh"
 
-import { CurrentTimeIndicator } from "./CurrentTimeIndicator"
-import { WeekAllDayBar, WeekTimedEvent } from "./WeekEvents"
-import { GRID_HEIGHT, GUTTER_WIDTH, HOUR_HEIGHT } from "./grid"
-import type { DayRangeLayout } from "./useDayRangeLayout"
-import { TRACK_DAYS, type WeekDay } from "./useInfiniteDays"
+import { PickedBackground } from "./AvailabilityLayers"
+import { AllDayBarBlock, LANE_HEIGHT, TimedEvent } from "./WeekEvents"
+import { pickedDays, pickRange } from "./availability-store"
+import { layoutDays } from "./day-layout"
+import type { DaySegment } from "./day-segments"
+import { DAY_MINUTES, GRID_HEIGHT, GUTTER_WIDTH, HOUR_HEIGHT } from "./grid"
+import { draggingPick, pickHandlers } from "./pick-drag"
+import { centerTrack, dateOf, TRACK_DAYS, trackOrigin, trackWindow, weekIndex } from "./track"
 
-// Dimmed like events behind a new one, and ignoring the pointer so drags cross them.
-const backgroundEvents = "pointer-events-none **:data-[slot=calendar-event]:opacity-50"
+/** Day column width: seven days fill the viewport right of the gutter, never under this. */
+const DAY_WIDTH_MIN = 100
+const DAY_HEADER_HEIGHT = 31
+const OVERSCAN_DAYS = 3
+/** Events are held for whole weeks around the viewport, so a scroll asks again only now and then. */
+const LOAD_WEEKS = 2
+const LANES_TOP = 1
+const LANES_BOTTOM = 2
+const HOURS = Array.from({ length: 23 }, (_, i) => i + 1)
 
-/** renCal's week grid, read-only: the view draws under the events and handles presses. */
-export function WeekGrid({
-  origin,
-  startIndex,
-  days,
-  dayWidth,
-  dayWidthMeasured,
-  layout: { allDayBars, allDayLaneCount, timedByDay },
-  scrollContainerRef,
-  dayBackground,
-  onDayPointerDown,
-  selecting,
-}: {
-  /** The first day of the scroll track; `days` start `startIndex` days after it. */
-  origin: Temporal.PlainDate
-  startIndex: number
-  days: WeekDay[]
-  dayWidth: number
-  dayWidthMeasured: boolean
-  layout: DayRangeLayout
-  scrollContainerRef: RefObject<HTMLDivElement | null>
-  /** Drawn under the events of each day column. */
-  dayBackground: (day: WeekDay) => ReactNode
-  onDayPointerDown: (day: WeekDay, event: PointerEvent<HTMLElement>) => void
-  selecting: boolean
-}) {
-  const { activeDate } = useNavigation()
-  const { timeFormat, firstDayOfWeek } = useDisplaySettings()
-  const tzid = useViewerTzid()
+const weekend = (date: Temporal.PlainDate) => date.dayOfWeek >= 6
 
-  const activeDateKey = activeDate.toString()
-  const N = days.length
-  const hasAllDay = allDayBars.length > 0
-
-  // scrollLeft that puts the first day of `date`'s week right of the gutter.
-  const weekScrollLeft = (date: Temporal.PlainDate, width: number) =>
-    (epochDay(startOfWeek(date, firstDayOfWeek)) - epochDay(origin)) * width
-
-  // Theme padding, font loading, or a window resize can change the tracks.
-  // Preserve the visible day offset after the new track widths reach the DOM.
-  const didInitialScrollRef = useRef(false)
-  const previousDayWidthRef = useRef(dayWidth)
-  useLayoutEffect(() => {
-    const previousWidth = previousDayWidthRef.current
-    previousDayWidthRef.current = dayWidth
-    const el = scrollContainerRef.current
-    if (el && didInitialScrollRef.current && previousWidth !== dayWidth) {
-      el.scrollLeft = (el.scrollLeft / previousWidth) * dayWidth
-    }
-  }, [dayWidth, scrollContainerRef])
-
-  // Initial scroll (once dayWidth is measured): scrollTop to current time / 08:00,
-  // scrollLeft to the first day of activeDate's week.
-  useLayoutEffect(() => {
-    if (!dayWidthMeasured || didInitialScrollRef.current) return
-    const el = scrollContainerRef.current
-    if (!el) return
-
-    const hasToday = days.some((d) => d.isToday)
-    const now = Temporal.Now.zonedDateTimeISO(tzid)
-    const targetHour = hasToday ? now.hour + now.minute / 60 : 8
-    el.scrollTop = Math.max(0, targetHour * HOUR_HEIGHT - 16)
-    el.scrollLeft = weekScrollLeft(activeDate, dayWidth)
-
-    didInitialScrollRef.current = true
-  })
-
-  // Bring activeDate's column into view if it isn't. A new track, or a target too far
-  // away to scroll through smoothly, jumps.
-  const revealedRef = useRef({ dateKey: activeDateKey, origin })
-  const revealActiveDate = () => {
-    const originChanged = !revealedRef.current.origin.equals(origin)
-    revealedRef.current = { dateKey: activeDateKey, origin }
-    if (!didInitialScrollRef.current) return
-    const el = scrollContainerRef.current
-    if (!el) return
-
-    const columnLeft = GUTTER_WIDTH + (epochDay(activeDate) - epochDay(origin)) * dayWidth
-    const columnRight = columnLeft + dayWidth
-    const viewportLeft = el.scrollLeft + GUTTER_WIDTH
-    const viewportRight = el.scrollLeft + el.clientWidth
-
-    if (originChanged || columnLeft < viewportLeft - 1 || columnRight > viewportRight + 1) {
-      const left = weekScrollLeft(activeDate, dayWidth)
-      const far = Math.abs(left - el.scrollLeft) > 3 * el.clientWidth
-      el.scrollTo({ left, behavior: originChanged || far ? "instant" : "smooth" })
-    }
+function CurrentTimeIndicator() {
+  const tick = signal(0)
+  const timer = setInterval(() => tick.update((n) => n + 1), 60_000)
+  cleanup(() => clearInterval(timer))
+  const clock = () => {
+    tick()
+    return Temporal.Now.zonedDateTimeISO(viewerTzid())
   }
-
-  // Deliberate jumps, even to the date already selected.
-  useOnNavigate(revealActiveDate)
-
-  // Date changes from elsewhere too, like the agenda's scrolling, and a new track. Not
-  // scroll-driven growth: that would snap back to activeDate and break free pan.
-  useLayoutEffect(() => {
-    const revealed = revealedRef.current
-    if (revealed.dateKey === activeDateKey && revealed.origin.equals(origin)) return
-    revealActiveDate()
-  })
-
-  const trackWidth = GUTTER_WIDTH + TRACK_DAYS * dayWidth
-  const dayGridCols = `${GUTTER_WIDTH}px repeat(${N}, ${dayWidth}px)`
-  // The rendered days, at their own offset on the track.
-  const windowBox = { marginLeft: startIndex * dayWidth, width: GUTTER_WIDTH + N * dayWidth }
-
+  const label = () => {
+    const { hour, minute } = clock()
+    const twelve = displaySettings().timeFormat === "12h"
+    const shown = twelve ? hour % 12 || 12 : hour
+    return `${shown}:${minute.toString().padStart(2, "0")}${twelve ? (hour < 12 ? "am" : "pm") : ""}`
+  }
+  const top = () => {
+    const { hour, minute } = clock()
+    return ((hour * 60 + minute) / DAY_MINUTES) * GRID_HEIGHT
+  }
   return (
-    <div
-      ref={scrollContainerRef}
-      data-slot="week-scroll"
-      style={{ "--week-hour-height": `${HOUR_HEIGHT}px` } as CSSProperties}
-      className={cn("h-full w-full min-w-0 overflow-auto", selecting && "select-none")}
+    <View
+      class="absolute z-10 flex-row items-center h-3 -left-3.5 -right-1"
+      style={{ top: top() - 6, pointerEvents: "none" }}
     >
-      <div style={{ width: trackWidth, minHeight: "100%" }}>
-        {/* The sticky header spans the whole track, so loading more days changes only
-            what it draws, never where it sits: WebKitGTK can show a sticky layer at
-            its new position a frame before its new content. */}
-        <div className="sticky top-0 z-20">
-          <div
-            data-slot="week-header"
-            className="bg-background grid"
-            style={{
-              ...windowBox,
-              gridTemplateColumns: dayGridCols,
-              gridTemplateRows: hasAllDay
-                ? // Edge tracks pad the lanes to match the 2px gap between them (bottom loses 1px to the border):
-                  `auto 1px repeat(${allDayLaneCount}, minmax(18px, auto)) 2px`
-                : "auto",
-            }}
-          >
-            <div
-              data-slot="week-header-gutter"
-              className="sticky left-0 z-30 bg-background border-r border-b border-border"
-              style={{ gridColumn: 1, gridRow: "1 / -1" }}
-            />
-            <DayHeaders days={days} />
-            {hasAllDay && (
-              <>
-                {days.map((day, i) => (
-                  <div
-                    key={`${day.dateKey}-allday-bg`}
-                    className={cn("border-r border-b border-border", day.isWeekend && "bg-weekend")}
-                    style={{ gridColumn: i + 2, gridRow: "2 / -1" }}
-                    data-slot="week-all-day"
-                    data-weekend={day.isWeekend || undefined}
-                  />
-                ))}
-                <div className={cn("contents", backgroundEvents)}>
-                  {allDayBars.map((bar) => (
-                    <WeekAllDayBar key={bar.item.key} bar={bar} />
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div
-          data-slot="week-time-grid"
-          className="grid relative"
-          style={{ ...windowBox, gridTemplateColumns: dayGridCols, height: GRID_HEIGHT }}
-        >
-          <div
-            data-slot="week-time-gutter"
-            className="sticky left-0 z-10 bg-background border-r border-border"
-          >
-            <div className="relative" style={{ height: GRID_HEIGHT }}>
-              {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => (
-                <span
-                  key={h}
-                  data-slot="week-hour-label"
-                  data-typography="numerical"
-                  className="absolute right-1.5 text-2xs text-muted-foreground leading-none -translate-y-1/2 select-none"
-                  style={{ top: h * HOUR_HEIGHT }}
-                >
-                  {formatWallclockTime(h, 0, timeFormat)}
-                </span>
-              ))}
-            </div>
-          </div>
-          {days.map((day) => (
-            <div
-              key={day.dateKey}
-              className={cn(
-                "relative border-r border-border cursor-default",
-                day.isWeekend && "bg-weekend",
-              )}
-              style={{
-                backgroundImage: `var(--week-grid-background, repeating-linear-gradient(to bottom, transparent 0, transparent ${HOUR_HEIGHT - 1}px, var(--border) ${HOUR_HEIGHT - 1}px, var(--border) ${HOUR_HEIGHT}px))`,
-              }}
-              data-slot="week-day"
-              data-weekend={day.isWeekend || undefined}
-              onPointerDown={(event) => onDayPointerDown(day, event)}
-            >
-              {dayBackground(day)}
-
-              <div className={cn("contents", backgroundEvents)}>
-                {(timedByDay.get(day.dateKey) ?? []).map((block) => (
-                  <WeekTimedEvent key={block.item.key} block={block} />
-                ))}
-              </div>
-
-              {day.isToday && <CurrentTimeIndicator />}
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
+      <Text class={cn(typography.micro(), "font-medium leading-none text-today shrink-0")}>
+        {label()}
+      </Text>
+      <View class="ml-1 flex-1 border-t border-dashed border-today" />
+    </View>
   )
 }
 
-const DayHeaders = ({ days }: { days: WeekDay[] }) =>
-  days.map((day) => (
-    <div
-      key={day.dateKey}
-      data-slot="week-day-header"
-      data-typography="numerical"
-      data-weekend={day.isWeekend || undefined}
-      className={cn(
-        "flex items-baseline justify-end gap-1 border-r border-border p-0.5 pb-px cursor-default",
-        day.isWeekend && "bg-weekend",
-      )}
-      style={{ gridRow: 1 }}
+function DayColumn(props: {
+  index: () => number
+  dayWidth: () => number
+  timed: (day: number) => TimedBlock<CalendarEvent>[]
+}) {
+  const date = computed(() => dateOf(props.index()), { equals: (a, b) => a?.equals(b) === true })
+  const key = () => date().toString()
+  const picked = (): readonly DaySegment[] =>
+    pickedDays().find((day) => day.date.equals(date()))?.ranges ?? []
+  const dragging = () => {
+    const pick = draggingPick()
+    return pick?.dayKey === key() ? pick : null
+  }
+
+  return (
+    <View
+      class={cn("absolute top-0 border-r border-border", weekend(date()) && "bg-weekend")}
+      style={{ left: props.index() * props.dayWidth(), width: props.dayWidth(), height: GRID_HEIGHT }}
+      {...pickHandlers(key, (range) => pickRange(untracked(date), range))}
     >
-      <span data-slot="week-weekday" className="text-2xs text-muted-foreground uppercase">
-        {formatWeekday(day.date, "short")}
-      </span>
-      <span
-        data-slot="week-day-number"
-        data-today={day.isToday || undefined}
-        className={cn(
-          "text-xs font-medium w-7 h-7 flex items-center justify-center rounded-circle in-data-dimmed:opacity-50",
-          day.isToday && "bg-today text-today-foreground",
+      <Each of={HOURS}>
+        {(hour) => (
+          <View
+            class="absolute left-0 right-0 h-px bg-border"
+            style={{ top: hour() * HOUR_HEIGHT - 1, pointerEvents: "none" }}
+          />
         )}
+      </Each>
+      <PickedBackground picked={picked} dragging={dragging} />
+      <Each of={props.timed(epochDay(date()))} key={(block) => block.item.key}>
+        {(block) => <TimedEvent block={block} dayWidth={props.dayWidth} />}
+      </Each>
+      <If when={date().equals(today())}>
+        <CurrentTimeIndicator />
+      </If>
+    </View>
+  )
+}
+
+function DayHeader(props: { index: () => number; left: () => number; dayWidth: () => number; lanes: () => boolean }) {
+  const date = computed(() => dateOf(props.index()), { equals: (a, b) => a?.equals(b) === true })
+  const isToday = () => date().equals(today())
+  return (
+    <View
+      class={cn("absolute top-0 bottom-0 border-r border-border", weekend(date()) && "bg-weekend")}
+      style={{ left: props.left(), width: props.dayWidth() }}
+    >
+      <View
+        class="flex-row items-baseline justify-end gap-1 p-0.5 pb-px"
+        style={{ height: DAY_HEADER_HEIGHT }}
       >
-        {day.date.day}
-      </span>
-    </div>
-  ))
+        <Text class={cn(typography.numericalSm(), "text-muted-foreground")}>
+          {formatWeekday(date(), "short")}
+        </Text>
+        <View
+          class={cn(
+            "size-7 items-center justify-center rounded-(--radius-circle)",
+            isToday() && "bg-today",
+          )}
+        >
+          <Text class={cn(typography.numerical(), "font-medium", isToday() && "text-today-foreground")}>
+            {date().day}
+          </Text>
+        </View>
+      </View>
+      <If when={props.lanes()}>
+        <View class="flex-1 border-t border-border" />
+      </If>
+    </View>
+  )
+}
+
+/**
+ * renCal's week grid, read-only: a strip of days that scrolls without end, its
+ * events faded behind the times you pick by dragging down a day.
+ */
+export function WeekGrid() {
+  const width = signal(0)
+  const dayWidth = () => Math.max(DAY_WIDTH_MIN, (width() - GUTTER_WIDTH) / 7)
+  const viewportWidth = () => untracked(width) - GUTTER_WIDTH
+
+  centerTrack(untracked(activeDate))
+  const openedAt = untracked(() => weekIndex(activeDate(), displaySettings().firstDayOfWeek))
+  const stripX = createAnimatedValue(0)
+  const track = trackWindow(() => TRACK_DAYS, OVERSCAN_DAYS)
+  let days: ScrollRef | undefined
+  let offsetX = 0
+  let opened = false
+
+  // Whole weeks around what's on screen.
+  const loadStart = computed(() => Math.floor((track.first() - 7 * LOAD_WEEKS) / 7) * 7)
+  const loadEnd = computed(() => Math.ceil((track.first() + track.length() + 7 * LOAD_WEEKS) / 7) * 7)
+  const events = eventsInRange(
+    () => dateOf(loadStart()),
+    () => dateOf(loadEnd()),
+  )
+  const layout = computed(() =>
+    layoutDays(events(), dateOf(loadStart()), loadEnd() - loadStart()),
+  )
+  const timed = (day: number): TimedBlock<CalendarEvent>[] => layout().timedByDay.get(day) ?? []
+  const hasAllDay = () => layout().allDayBars.length > 0
+  const lanesHeight = () =>
+    hasAllDay() ? layout().allDayLaneCount * LANE_HEIGHT + LANES_TOP + LANES_BOTTOM : 0
+
+  const reportVisible = () => {
+    track.show(offsetX, viewportWidth(), untracked(dayWidth))
+  }
+
+  const scrollToDay = (index: number, animated: boolean) =>
+    days?.scrollTo({ x: index * untracked(dayWidth), animated })
+
+  // A column fully on screen stays; anything else brings its week to the left
+  // edge, without animating past more than a few screens.
+  const reveal = (date: Temporal.PlainDate) => {
+    if (!opened) return
+    const index = epochDay(date) - epochDay(untracked(trackOrigin))
+    if (index < 0 || index >= TRACK_DAYS) {
+      centerTrack(date)
+      queueMicrotask(() => scrollToDay(weekIndex(date, displaySettings().firstDayOfWeek), false))
+      return
+    }
+    const w = untracked(dayWidth)
+    const left = index * w
+    if (left >= offsetX - 1 && left + w <= offsetX + viewportWidth() + 1) return
+    const target = weekIndex(date, displaySettings().firstDayOfWeek)
+    scrollToDay(target, Math.abs(target * w - offsetX) <= 3 * viewportWidth())
+  }
+  onNavigate(reveal)
+  effect(() => {
+    const date = activeDate()
+    untracked(() => reveal(date))
+  })
+
+  // Wider columns at the same offset would show other days: keep the left one.
+  let keptWidth = 0
+  effect(() => {
+    const next = dayWidth()
+    if (opened && keptWidth !== next) {
+      const index = Math.round(offsetX / keptWidth)
+      offsetX = index * next
+      queueMicrotask(() => scrollToDay(index, false))
+      untracked(reportVisible)
+    }
+    keptWidth = next
+  })
+
+  // Nested in the vertical scroll view, the strip has no size until it's laid out.
+  const openStrip = () => {
+    if (opened) return
+    opened = true
+    offsetX = openedAt * untracked(dayWidth)
+    scrollToDay(openedAt, false)
+    reportVisible()
+  }
+
+  // The current hour on opening a week holding today, the morning otherwise.
+  const startHour = untracked(() => {
+    const first = epochDay(dateOf(openedAt))
+    const now = epochDay(today())
+    const clock = Temporal.Now.zonedDateTimeISO(viewerTzid())
+    return now >= first && now < first + 7 ? clock.hour + clock.minute / 60 : 8
+  })
+
+  return (
+    <View
+      class="flex-1 min-h-0 min-w-0"
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+    >
+      <If when={width() > 0}>
+        <View
+          class="flex-row shrink-0 bg-background"
+          style={{ height: DAY_HEADER_HEIGHT + lanesHeight() }}
+        >
+          <View
+            class="border-r border-b border-border bg-background shrink-0"
+            style={{ width: GUTTER_WIDTH }}
+          />
+          <View class="flex-1 min-w-0 overflow-hidden relative border-b border-border">
+            <View
+              class="absolute top-0 bottom-0 left-0 w-0"
+              style={{ translate: [stripX.mul(-1), 0] }}
+            >
+              <Each of={track.slots()}>
+                {(slot) => (
+                  <DayHeader
+                    index={() => track.indexOf(slot())}
+                    left={() => track.indexOf(slot()) * dayWidth()}
+                    dayWidth={dayWidth}
+                    lanes={hasAllDay}
+                  />
+                )}
+              </Each>
+              <If when={hasAllDay()}>
+                <View
+                  class="absolute left-0"
+                  style={{ top: DAY_HEADER_HEIGHT + LANES_TOP, pointerEvents: "none" }}
+                >
+                  <Each of={layout().allDayBars} key={(bar) => bar.item.key}>
+                    {(bar) => (
+                      <AllDayBarBlock
+                        bar={bar}
+                        left={() => (loadStart() + bar().column) * dayWidth()}
+                        width={() => bar().span * dayWidth()}
+                      />
+                    )}
+                  </Each>
+                </View>
+              </If>
+            </View>
+          </View>
+        </View>
+        <Scroll class="flex-1 min-h-0" contentOffset={{ y: Math.max(0, startHour * HOUR_HEIGHT - 16) }}>
+          <View class="flex-row" style={{ height: GRID_HEIGHT }}>
+            <View
+              class="relative border-r border-border bg-background shrink-0"
+              style={{ width: GUTTER_WIDTH, height: GRID_HEIGHT }}
+            >
+              <Each of={HOURS}>
+                {(hour) => (
+                  <Text
+                    class={cn(
+                      typography.numericalSm(),
+                      "absolute right-1.5 leading-none text-muted-foreground",
+                    )}
+                    style={{ top: hour() * HOUR_HEIGHT - 6 }}
+                  >
+                    {formatWallclockTime(hour(), 0, displaySettings().timeFormat)}
+                  </Text>
+                )}
+              </Each>
+            </View>
+            <Scroll
+              ref={days}
+              horizontal
+              scrollValue={stripX}
+              scrollbar={false}
+              bounces={false}
+              onScroll={(event) => {
+                offsetX = event.offset.x
+                reportVisible()
+              }}
+              onLayout={openStrip}
+              class="flex-1"
+            >
+              <View style={{ width: TRACK_DAYS * dayWidth(), height: GRID_HEIGHT }}>
+                <Each of={track.slots()}>
+                  {(slot) => (
+                    <DayColumn index={() => track.indexOf(slot())} dayWidth={dayWidth} timed={timed} />
+                  )}
+                </Each>
+              </View>
+            </Scroll>
+          </View>
+        </Scroll>
+      </If>
+    </View>
+  )
+}

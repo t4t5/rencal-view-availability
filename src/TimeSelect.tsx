@@ -1,11 +1,11 @@
 import {
+  displaySettings,
   formatWallclockTime,
+  Select,
   type TimeFormat,
-  useDisplaySettings,
 } from "@rencomputer/rencal-sdk"
 
 import { TIME_STEP_MINUTES } from "./picked-days"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select"
 
 function formatMinutes(minutes: number, timeFormat: TimeFormat): string {
   const hour = Math.floor(minutes / 60)
@@ -14,35 +14,28 @@ function formatMinutes(minutes: number, timeFormat: TimeFormat): string {
 }
 
 /** Minutes past midnight in 15-minute steps, from `min` to `max` inclusive. */
-export function TimeSelect({
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  value: number
-  min: number
-  max: number
+export function TimeSelect(props: {
+  value: () => number
+  min: () => number
+  max: () => number
   onChange: (minutes: number) => void
 }) {
-  const { timeFormat } = useDisplaySettings()
-  const options = Array.from(
-    { length: Math.floor((max - min) / TIME_STEP_MINUTES) + 1 },
-    (_, i) => min + i * TIME_STEP_MINUTES,
-  )
-
+  const items = () => {
+    const { timeFormat } = displaySettings()
+    const count = Math.floor((props.max() - props.min()) / TIME_STEP_MINUTES) + 1
+    return Array.from({ length: count }, (_, i) => {
+      const minutes = props.min() + i * TIME_STEP_MINUTES
+      return { value: String(minutes), title: formatMinutes(minutes, timeFormat) }
+    })
+  }
   return (
-    <Select value={String(value)} onValueChange={(next) => onChange(Number(next))}>
-      <SelectTrigger className="w-[5.5rem] tabular-nums">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent className="max-h-64">
-        {options.map((minutes) => (
-          <SelectItem key={minutes} value={String(minutes)} className="tabular-nums">
-            {formatMinutes(minutes, timeFormat)}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <Select
+      accessibilityLabel="Time"
+      triggerClass="w-24"
+      popupClass="max-h-64"
+      items={items()}
+      value={String(props.value())}
+      onChange={(next) => next !== null && props.onChange(Number(next))}
+    />
   )
 }

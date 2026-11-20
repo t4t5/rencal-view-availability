@@ -1,0 +1,21 @@
+{
+  "name": "Availability",
+  "nsh": "~0.6",
+  "id": "t4t5.availability",
+  "version": "0.2.0",
+  "build": 1,
+  "theme": "./node_modules/@rencomputer/rencal-sdk/theme.json",
+  "capabilities": {
+    "host": [
+      "rencal.*"
+    ],
+    "clipboard": true
+  },
+  "resolve": {
+    "alias": {
+      "@rencomputer/rencal-sdk": "./node_modules/@rencomputer/rencal-sdk/sdk/index.tsx",
+      "@js-temporal/polyfill": "./node_modules/@rencomputer/rencal-sdk/lib/temporal.ts",
+      "@": "./node_modules/@rencomputer/rencal-sdk/"
+    }
+  }
+}

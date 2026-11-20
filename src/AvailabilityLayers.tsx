@@ -1,39 +1,52 @@
-import type { CSSProperties } from "react"
+import { Canvas, token, View } from "nsh"
 
-import { DAY_MINUTES } from "./grid"
+import { dayGaps, type DaySegment } from "./day-segments"
+import { minutesToY } from "./grid"
 
-import { type DaySegment, dayGaps } from "./day-segments"
+const STRIPE_GAP = 7
+const STRIPE_WIDTH = 3
 
-// Fixed so stripes line up across blocks instead of restarting in each one.
-const UNAVAILABLE: CSSProperties = {
-  backgroundImage:
-    "repeating-linear-gradient(135deg, color-mix(in oklab, var(--foreground) 8%, transparent) 0 3px, transparent 3px 7px)",
-  backgroundAttachment: "fixed",
+/**
+ * Diagonal stripes over a part of a day column. They're drawn in the column's
+ * coordinates, so they line up across segments instead of restarting in each.
+ */
+function Hatch(props: { segment: () => DaySegment }) {
+  const top = () => minutesToY(props.segment().startMinutes)
+  const height = () => minutesToY(props.segment().endMinutes) - top()
+  return (
+    <Canvas
+      class="absolute left-0 right-0"
+      style={{ top: top(), height: height(), pointerEvents: "none" }}
+      draw={(cx, size) => {
+        cx.strokeStyle = String(token("foreground"))
+        cx.globalAlpha = 0.08
+        cx.lineWidth = STRIPE_WIDTH
+        const offset = top() % STRIPE_GAP
+        cx.beginPath()
+        for (let x = -size.height - offset; x < size.width + STRIPE_GAP; x += STRIPE_GAP) {
+          cx.moveTo(x, 0)
+          cx.lineTo(x + size.height, size.height)
+        }
+        cx.stroke()
+      }}
+    />
+  )
 }
-
-function segmentBox({ startMinutes, endMinutes }: DaySegment): CSSProperties {
-  return {
-    top: `${(startMinutes / DAY_MINUTES) * 100}%`,
-    height: `${((endMinutes - startMinutes) / DAY_MINUTES) * 100}%`,
-  }
-}
-
-const segmentKey = (s: DaySegment) => `${s.startMinutes}-${s.endMinutes}`
 
 /** Under the events: the whole day hatched, with the picked times carved out. */
-export function PickedBackground({
-  picked,
-  dragging,
-}: {
-  picked: readonly DaySegment[]
-  dragging: DaySegment | null
+export function PickedBackground(props: {
+  picked: () => readonly DaySegment[]
+  dragging: () => DaySegment | null
 }) {
-  return dayGaps(dragging ? [...picked, dragging] : picked).map((segment) => (
-    <div
-      key={`unavailable-${segmentKey(segment)}`}
-      data-slot="availability-unavailable"
-      className="absolute inset-x-0 pointer-events-none"
-      style={{ ...segmentBox(segment), ...UNAVAILABLE }}
-    />
-  ))
+  const gaps = () => {
+    const dragging = props.dragging()
+    return dayGaps(dragging ? [...props.picked(), dragging] : props.picked())
+  }
+  return (
+    <View class="absolute inset-0" style={{ pointerEvents: "none" }}>
+      <Each of={gaps()} key={(gap) => `${gap.startMinutes}-${gap.endMinutes}`}>
+        {(gap) => <Hatch segment={gap} />}
+      </Each>
+    </View>
+  )
 }

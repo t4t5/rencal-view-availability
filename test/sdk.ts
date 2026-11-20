@@ -1,20 +1,7 @@
-// What the tests need of the SDK, which only exists at runtime inside renCal.
+// What the logic tests need of the SDK, which only runs inside renCal's engines.
 import { Temporal } from "@js-temporal/polyfill"
-import type { ComponentProps } from "react"
 
 export { Temporal }
-
-export const cn = (...classes: unknown[]) => classes.filter(Boolean).join(" ")
-
-export const Button = ({
-  variant: _variant,
-  size: _size,
-  ...props
-}: ComponentProps<"button"> & { variant?: string; size?: string }) => <button {...props} />
-
-export const useDisplaySettings = () => ({ timeFormat: "24h", firstDayOfWeek: "monday" })
-export const useViewerTzid = () => "Europe/Stockholm"
-export const useToday = () => Temporal.Now.plainDateISO("Europe/Stockholm")
 
 export const formatMonth = (date: Temporal.PlainDate, style: "short" | "long") =>
   date.toLocaleString("en-GB", { month: style, calendar: date.calendarId })
@@ -30,5 +17,5 @@ export function formatWallclockTime(hour: number, minute: number, timeFormat: st
   return `${hour % 12 === 0 ? 12 : hour % 12}:${mm} ${hour < 12 ? "AM" : "PM"}`
 }
 
-export const startOfWeek = (date: Temporal.PlainDate) =>
-  date.subtract({ days: date.dayOfWeek - 1 })
+export const timeZoneCity = (tzid: string) =>
+  tzid.slice(tzid.lastIndexOf("/") + 1).replaceAll("_", " ")
