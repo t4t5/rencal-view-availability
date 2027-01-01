@@ -27,7 +27,7 @@ f = "view.switch:t4t5.availability/availability"
 
 ## Development
 
-Use Node 24, pnpm 12 and the NSH 0.10.1 CLI. The build runs the pinned renCal SDK with pnpm and stages its sources in `.nsh/`. `App.tsx` starts the NSH view. The logic tests use the small stand-in in `test/sdk.ts`. The release workflow also builds the last React revision for Tauri.
+Use Node 24, pnpm 12 and the NSH 0.12.0 CLI. The build runs the pinned renCal SDK with pnpm and stages its sources in `.nsh/`. `App.tsx` starts the NSH view. The logic tests use the small stand-in in `test/sdk.ts`. The release workflow also builds the last React revision for Tauri.
 
 ```sh
 pnpm install
@@ -36,7 +36,7 @@ pnpm test
 pnpm build
 ```
 
-The default SDK is `@rencomputer/rencal-sdk@0.5.0`. Until it is published, run `pnpm pack` in renCal’s `packages/sdk/` and set `RENCAL_SDK` to the resulting absolute `file:/path/to/package.tgz` before checking or building. CI packs the SDK from a pinned renCal revision.
+The SDK is `@rencomputer/rencal-sdk@0.5.0` from npm. To try an unreleased one, run `pnpm pack` in renCal’s `packages/sdk/` and set `RENCAL_SDK` to the resulting absolute `file:/path/to/package.tgz` before checking or building.
 
 Add the absolute path of this checkout to the `plugins` array in `~/.config/rencal/plugins.toml`. After a rebuild, switch to another view and back to reload the bundle.
 
