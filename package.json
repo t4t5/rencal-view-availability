@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "nsh build && rm -rf dist && mkdir -p dist && cp .nsh/out/bundle.js dist/availability.js && (cp -r .nsh/out/assets dist/assets 2>/dev/null || true)",
-    "check": "nsh check",
+    "build": "pnpm dlx \"${RENCAL_SDK:-@rencomputer/rencal-sdk@0.5.0}\" build",
+    "check": "pnpm dlx \"${RENCAL_SDK:-@rencomputer/rencal-sdk@0.5.0}\" check",
     "test": "vitest run"
   },
   "devDependencies": {

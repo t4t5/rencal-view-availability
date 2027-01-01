@@ -107,7 +107,11 @@ function DayColumn(props: {
           />
         )}
       </Each>
-      <PickedBackground picked={picked} dragging={dragging} />
+      <PickedBackground
+        picked={picked}
+        dragging={dragging}
+        left={() => props.index() * props.dayWidth()}
+      />
       <Each of={props.timed(epochDay(date()))} key={(block) => block.item.key}>
         {(block) => <TimedEvent block={block} dayWidth={props.dayWidth} />}
       </Each>
@@ -213,17 +217,15 @@ export function WeekGrid() {
   })
 
   // Wider columns at the same offset would show other days: keep the left one.
-  let keptWidth = 0
-  effect(() => {
-    const next = dayWidth()
-    if (opened && keptWidth !== next) {
-      const index = Math.round(offsetX / keptWidth)
-      offsetX = index * next
-      queueMicrotask(() => scrollToDay(index, false))
-      untracked(reportVisible)
-    }
-    keptWidth = next
-  })
+  const resize = (nextWidth: number) => {
+    const previous = dayWidth()
+    width.set(nextWidth)
+    if (!opened || previous === dayWidth()) return
+    const index = Math.round(offsetX / previous)
+    offsetX = index * dayWidth()
+    queueMicrotask(() => scrollToDay(index, false))
+    reportVisible()
+  }
 
   // Nested in the vertical scroll view, the strip has no size until it's laid out.
   const openStrip = () => {
@@ -245,7 +247,7 @@ export function WeekGrid() {
   return (
     <View
       class="flex-1 min-h-0 min-w-0"
-      onLayout={({ bounds }) => width.set(bounds.size.width)}
+      onLayout={({ bounds }) => resize(bounds.size.width)}
     >
       <If when={width() > 0}>
         <View

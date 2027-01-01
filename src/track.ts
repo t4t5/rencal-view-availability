@@ -5,17 +5,17 @@
  * takes the day entering the other, so only that slot changes.
  */
 import { epochDay, type FirstDayOfWeek, startOfWeek, Temporal } from "@rencomputer/rencal-sdk"
-import { batch, computed, signal } from "nsh"
+import { batch, computed, type Signal, signal } from "nsh"
 
 /** Days on each side of the date the strip opened on: the track spans twice this. */
 const HALF_TRACK_DAYS = 3653
 export const TRACK_DAYS = HALF_TRACK_DAYS * 2
 
-// Set by the grid as it opens: renCal's dates aren't known when this module runs.
-const center = signal(Temporal.PlainDate.from("2000-01-01"), { equals: (a, b) => a.equals(b) })
+// The opening date is available only after the view mounts.
+let origin: Signal<Temporal.PlainDate>
 
 /** The first day of the track. */
-export const trackOrigin = computed(() => center().subtract({ days: HALF_TRACK_DAYS }))
+export const trackOrigin = () => origin()
 
 export const dateOf = (index: number) => trackOrigin().add({ days: index })
 
@@ -24,7 +24,11 @@ export const weekIndex = (date: Temporal.PlainDate, firstDayOfWeek: FirstDayOfWe
   epochDay(startOfWeek(date, firstDayOfWeek)) - epochDay(trackOrigin())
 
 /** A jump past the end of the track starts a new one around `date`. */
-export const centerTrack = (date: Temporal.PlainDate) => center.set(date)
+export function centerTrack(date: Temporal.PlainDate) {
+  const first = date.subtract({ days: HALF_TRACK_DAYS })
+  if (origin) origin.set(first)
+  else origin = signal(first)
+}
 
 export function trackWindow(count: () => number, overscan: number) {
   const first = signal(0)

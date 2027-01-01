@@ -1,14 +1,33 @@
-import { Temporal } from "@rencomputer/rencal-sdk"
-import { signal } from "nsh"
+import { initialSession, saveSession, Temporal } from "@rencomputer/rencal-sdk"
+import { effect, type Signal, signal } from "nsh"
 
 import type { DaySegment } from "./day-segments"
 import { addRange, type PickedDay, removeDay, removeRange, setRange } from "./picked-days"
 
-// Lives for the session, across leaving and re-entering the view.
-const days = signal<PickedDay[]>([])
-const duration = signal(30)
+let days: Signal<PickedDay[]>
+let duration: Signal<number>
 /** The zone the message is written in; null follows your own. */
-const theirZone = signal<string | null>(null)
+let theirZone: Signal<string | null>
+
+type Session = {
+  days: { date: string; ranges: DaySegment[] }[]
+  duration: number
+  theirZone: string | null
+}
+
+// renCal starts a fresh engine each time the user returns to this view.
+export function startSession() {
+  const saved = initialSession()
+  const state: Session | null = saved ? JSON.parse(saved) : null
+  days = signal(
+    (state?.days ?? []).map(({ date, ranges }) => ({ date: Temporal.PlainDate.from(date), ranges })),
+  )
+  duration = signal(state?.duration ?? 30)
+  theirZone = signal(state?.theirZone ?? null)
+  effect(() => {
+    saveSession(JSON.stringify({ days: days(), duration: duration(), theirZone: theirZone() }))
+  })
+}
 
 export const pickedDays = () => days()
 export const durationMinutes = () => duration()

@@ -31,7 +31,8 @@ export function TimeSelect(props: {
   return (
     <Select
       accessibilityLabel="Time"
-      triggerClass="w-24"
+      variant="default"
+      triggerClass="w-22 px-3"
       popupClass="max-h-64"
       items={items()}
       value={String(props.value())}

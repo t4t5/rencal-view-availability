@@ -6,4 +6,6 @@ min_rencal_version = "0.9.2"
 [[contributes.views]]
 id = "availability"
 name = "Availability"
-bundle = "dist/availability.js"
+script = "dist/availability.js"
+css = "dist/availability.css"
+bundle = "dist/availability.nsh.js"

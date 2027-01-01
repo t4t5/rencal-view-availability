@@ -1,11 +1,11 @@
 import {
   Button,
-  CheckIcon,
   CloseIcon,
   cn,
   DatePicker,
   displaySettings,
   formatShortDate,
+  GlobeIcon,
   Menu,
   MenuItem,
   MoreHorizIcon,
@@ -20,7 +20,7 @@ import {
   typography,
   viewerTzid,
 } from "@rencomputer/rencal-sdk"
-import { Clipboard, Image, Scroll, signal, Text, token, View } from "nsh"
+import { host, Image, Scroll, signal, Text, token, View } from "nsh"
 
 import { TimeSelect } from "./TimeSelect"
 import {
@@ -51,7 +51,6 @@ import {
 
 const PANEL_WIDTH = 392
 const DURATIONS = [15, 30, 45, 60, 90]
-const COPIED_MS = 1500
 const DAY_LABEL_WIDTH = 88
 
 const CopyIcon = () => (
@@ -77,7 +76,9 @@ export function AvailabilityPanel() {
           <View class="flex-row items-center justify-between h-(--control-height-xs)">
             <Text class={cn(typography.section(), "text-foreground")}>Availability schedule</Text>
             <If when={pickedDays().length > 0}>
-              <Button variant="ghost" size="xs" label="Clear" onPress={clearDays} />
+              <Button variant="ghost" size="xs" onPress={clearDays}>
+                <Text class={cn(typography.button(), "text-muted-foreground")}>Clear</Text>
+              </Button>
             </If>
           </View>
           <Each of={pickedDays()} key={(day) => day.date.toString()}>
@@ -237,25 +238,19 @@ function MessageSection() {
       displaySettings().timeFormat,
     )
   }
-  const copyResult = signal<"Copied!" | "Couldn't copy" | null>(null)
   const zonesOpen = signal(false)
   const now = () => ({
     kind: "datetime_zoned" as const,
     value: Temporal.Now.zonedDateTimeISO(viewerTzid()),
   })
 
-  let resetTimer: ReturnType<typeof setTimeout> | undefined
-  const copy = async () => {
+  const copy = () => {
     const text = message()
     if (!text) return
-    try {
-      await Clipboard.writeText(text)
-      copyResult.set("Copied!")
-    } catch {
-      copyResult.set("Couldn't copy")
-    }
-    clearTimeout(resetTimer)
-    resetTimer = setTimeout(() => copyResult.set(null), COPIED_MS)
+    // Only renCal can write to the clipboard. It previews the message first.
+    host.call("rencal.requestCopy", { text }).catch((error: unknown) => {
+      console.error("Could not open the copy dialog", error)
+    })
   }
 
   return (
@@ -266,6 +261,8 @@ function MessageSection() {
           <Text class={smallLabel()}>Duration</Text>
           <Select
             accessibilityLabel="Duration"
+            variant="default"
+            triggerClass="w-full px-3"
             items={DURATIONS.map((minutes) => ({ value: String(minutes), title: `${minutes} min` }))}
             value={String(durationMinutes())}
             onChange={(next) => next !== null && setDuration(Number(next))}
@@ -280,45 +277,42 @@ function MessageSection() {
             onOpenChange={(open) => zonesOpen.set(open)}
             onSelect={setTheirTzid}
             accessibilityLabel="Their timezone"
-            label={<TimeZoneLabel offset={timeZoneOffsetLabel(tzid(), now())} city={timeZoneCity(tzid())} />}
+            triggerClass="w-full border-border px-3"
+            label={
+              <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                <GlobeIcon class="size-4 shrink-0" color={token("muted-foreground")} />
+                <TimeZoneLabel
+                  offset={timeZoneOffsetLabel(tzid(), now())}
+                  city={timeZoneCity(tzid())}
+                />
+              </View>
+            }
           />
         </View>
       </View>
-      <View
-        role="button"
-        accessibilityLabel="Copy message"
-        onPress={() => void copy()}
-        class="h-32 overflow-hidden rounded-(--radius-md) border border-border bg-muted/30"
-      >
+      <View class="h-32 overflow-hidden rounded-(--radius-md) border border-border bg-muted/30">
         <Scroll class="flex-1">
           <View selectable>
-          <Text
-            class={cn(
-              typography.body(),
-              "p-3 pb-10",
-              message() ? "text-foreground" : "text-muted-foreground",
-            )}
-          >
-            {message() ?? "Pick some times and your message appears here."}
-          </Text>
+            <Text
+              class={cn(
+                typography.body(),
+                "p-3 pb-10",
+                message() ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {message() ?? "Pick some times and your message appears here."}
+            </Text>
           </View>
         </Scroll>
         <If when={message()}>
           <View class="absolute right-2 bottom-2">
             <Button
               variant="secondary"
-              size={copyResult() ? "sm" : "icon-sm"}
+              size="icon-sm"
               accessibilityLabel="Copy message"
-              onPress={() => void copy()}
+              onPress={copy}
             >
-              <If when={copyResult()} else={<CopyIcon />}>
-                <If when={copyResult() === "Copied!"}>
-                  <CheckIcon />
-                </If>
-                <Text class={cn(typography.buttonSm(), "text-secondary-foreground")}>
-                  {copyResult()}
-                </Text>
-              </If>
+              <CopyIcon />
             </Button>
           </View>
         </If>

@@ -6,9 +6,9 @@ A [renCal](https://rencal.org) view for offering someone times to meet. Pick tim
 
 - **Grid:** your week with events dimmed behind it. Drag on a day to pick a time; everything you haven't picked stays hatched.
 - **Panel:** edit the picked times, add days, set the meeting length and the recipient's timezone.
-- **Message:** click it to copy.
+- **Message:** click the copy button and confirm the message in renCal, or select the text to copy it manually.
 
-Picks last until you quit renCal. Nothing is saved or sent anywhere: the view only reads your events and writes to your clipboard.
+Picks last until you quit renCal. The view reads your events locally. renCal asks for confirmation before copying the message.
 
 ## Installation
 
@@ -21,34 +21,25 @@ plugins = ["t4t5/rencal-view-availability"]
 Give it a key in `~/.config/rencal/keys.toml`:
 
 ```toml
+[keys]
 f = "view.switch:t4t5.availability/availability"
 ```
 
 ## Development
 
-The view is an [NSH](https://nsh.dev) app that renCal runs in an engine of its own, inside its window. It needs the `nsh` CLI at the version renCal's NSH app uses (`nsh.json`'s `"nsh"`).
-
-Until the NSH SDK is published, copy it from a renCal checkout next to this one (`../rencal`, on its `nsh` branch) into `node_modules`, where a published package would go:
+Use Node 24, pnpm 12 and the NSH 0.10.1 CLI. The build runs the pinned renCal SDK with pnpm and stages its sources in `.nsh/`. `App.tsx` starts the NSH view. The logic tests use the small stand-in in `test/sdk.ts`. The release workflow also builds the last React revision for Tauri.
 
 ```sh
 pnpm install
-rsync -a --delete --exclude native --exclude .nsh --exclude target --exclude '*.test.ts' --exclude '*.test.tsx' ../rencal/app/ node_modules/@rencomputer/rencal-sdk/
-pnpm test
 pnpm check
+pnpm test
 pnpm build
 ```
 
-Add the checkout to `~/.config/rencal/plugins.toml` to try it. renCal loads the bundle when the view opens, so after a build switch to another view and back. `dist/` is not committed: renCal installs the built files from the latest GitHub release.
+The default SDK is `@rencomputer/rencal-sdk@0.5.0`. Until it is published, run `pnpm pack` in renCal’s `packages/sdk/` and set `RENCAL_SDK` to the resulting absolute `file:/path/to/package.tgz` before checking or building. CI packs the SDK from a pinned renCal revision.
 
-The SDK only runs inside renCal's engines, so the logic tests run against the small stand-in in `test/sdk.ts`.
+Add the absolute path of this checkout to the `plugins` array in `~/.config/rencal/plugins.toml`. After a rebuild, switch to another view and back to reload the bundle.
 
 ## Releasing
 
-Push a version tag:
-
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-The [release workflow](.github/workflows/release.yml) builds the view and publishes a release with `dist/availability.js` and `dist/availability.css` attached for every `v*` tag. renCal installs the latest release and shows its tag as the version.
+The [release workflow](.github/workflows/release.yml) attaches `dist/availability.nsh.js` for NSH on Linux and macOS and `dist/availability.js` and `dist/availability.css` for Tauri to every `v*` release. Keep all three filenames in sync with `rencal-plugin.toml`.
